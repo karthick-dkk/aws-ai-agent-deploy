@@ -2,13 +2,16 @@
 Food Recommendation Agent for AgentCore Runtime
 
 This agent uses AgentCore Memory to remember user food preferences across sessions.
-Deploy this to AgentCore Runtime with the following environment variables:
-  - MEMORY_ID: Your pre-created memory resource ID (e.g., FoodAgentMemory-xyz)
-  - MODEL_ID: Bedrock model ID (e.g., us.anthropic.claude-3-5-haiku-20241022-v1:0)
-  - AWS_REGION: AWS region (e.g., us-east-1)
+Environment variables (see DEPLOYMENT.md):
+  - MODEL_ID: Bedrock model or inference profile ID (default: us.anthropic.claude-haiku-5-5)
+  - AWS_REGION: AWS region (set automatically by AgentCore Runtime)
+  - Memory ID: when deployed with the AgentCore CLI, the CLI sets MEMORY_<NAME>_ID
+    (for example MEMORY_FOODMEMORY_ID). You can also set MEMORY_ID yourself.
+    If no memory ID is set, the agent still runs, just without memory.
 """
 
 import os
+import re
 import logging
 from datetime import datetime
 
@@ -35,8 +38,36 @@ logger = logging.getLogger("food_agent_runtime")
 app = BedrockAgentCoreApp()
 
 REGION = os.getenv('AWS_REGION', 'us-east-1')
-MODEL_ID = os.getenv('MODEL_ID', 'us.anthropic.claude-3-5-haiku-20241022-v1:0')
-MEMORY_ID = os.getenv('MEMORY_ID', 'FoodAgentMemory-2SXptmCV1E') # Needs to be provided in environment for prod
+MODEL_ID = os.getenv('MODEL_ID', 'us.anthropic.claude-haiku-5-5')
+MAX_TOKENS = int(os.getenv('MAX_TOKENS', '2048'))
+
+
+def find_memory_id() -> str | None:
+    """Find the AgentCore Memory ID from the environment.
+
+    Order: MEMORY_ID (set by hand), then MEMORY_FOODMEMORY_ID (set by the
+    AgentCore CLI for a memory named FoodMemory), then any other
+    MEMORY_<NAME>_ID / AGENTCORE_MEMORY_<NAME>_ID variable.
+    """
+    for key in ("MEMORY_ID", "MEMORY_FOODMEMORY_ID", "AGENTCORE_MEMORY_FOODMEMORY_ID"):
+        if os.getenv(key):
+            return os.getenv(key)
+    for key, value in sorted(os.environ.items()):
+        if value and re.fullmatch(r"(AGENTCORE_)?MEMORY_[A-Z0-9_]+_ID", key):
+            return value
+    return None
+
+
+MEMORY_ID = find_memory_id()
+
+
+def message_text(message: dict) -> str:
+    """Join the text blocks of a message, skipping reasoning and tool blocks."""
+    parts = []
+    for block in message.get("content", []):
+        if isinstance(block, dict) and "text" in block:
+            parts.append(block["text"])
+    return "".join(parts).strip()
 
 # Global agent instance
 agent = None
@@ -117,15 +148,12 @@ class FoodMemoryHookProvider(HookProvider):
             
             for msg in reversed(messages):
                 if msg["role"] == "assistant" and not assistant_msg:
-                    content = msg.get("content", [])
-                    if content and isinstance(content[0], dict) and "text" in content[0]:
-                        assistant_msg = content[0]["text"]
+                    assistant_msg = message_text(msg) or None
                 elif msg["role"] == "user" and not user_msg:
-                    content = msg.get("content", [])
-                    if content and isinstance(content[0], dict) and "text" in content[0]:
-                        if "toolResult" not in content[0]:
-                            user_msg = content[0]["text"]
-                            break
+                    # Skip tool results; we want the user's own words
+                    user_msg = message_text(msg) or None
+                    if user_msg:
+                        break
             
             if user_msg and assistant_msg:
                 self.memory_client.create_event(
@@ -192,14 +220,18 @@ def initialize_agent(actor_id: str, session_id: str):
     )
 
     logger.info(f"Creating BedrockModel with ID: {MODEL_ID}")
-    model = BedrockModel(model_id=MODEL_ID)
+    model = BedrockModel(model_id=MODEL_ID, max_tokens=MAX_TOKENS)
 
-    logger.info(f"Creating memory hook with region: {REGION}")
-    memory_hook = FoodMemoryHookProvider(region_name=REGION)
+    hooks = []
+    if MEMORY_ID:
+        logger.info(f"Creating memory hook with region: {REGION}, memory: {MEMORY_ID}")
+        hooks.append(FoodMemoryHookProvider(region_name=REGION))
+    else:
+        logger.warning("No memory ID set - running WITHOUT memory (fine for a first local test)")
 
     agent = Agent(
         model=model,
-        hooks=[memory_hook],
+        hooks=hooks,
         tools=[search_food],
         system_prompt=get_system_prompt(),
         state={
@@ -247,11 +279,6 @@ def food_agent(payload: dict, context):
         logger.error(error_msg)
         return error_msg
 
-    if not MEMORY_ID:
-        error_msg = "❌ ERROR: MEMORY_ID environment variable not set. Please deploy properly to Agent Core runtime."
-        logger.error(error_msg)
-        return error_msg
-
     # Initialize agent on first request or if session changed
     if agent is None:
         logger.info("First request - initializing agent")
@@ -270,7 +297,7 @@ def food_agent(payload: dict, context):
     response = agent(user_input)
 
     # Extract response text
-    response_text = response.message["content"][0]["text"]
+    response_text = message_text(response.message)
     logger.info(f"✅ Agent response: {response_text[:100]}...")
 
     return response_text
