@@ -1,0 +1,7 @@
+__pycache__/
+.serena/
+.venv/
+venv/
+.env
+.bedrock_agentcore.yaml
+.ipynb_checkpoints/
