@@ -12,7 +12,9 @@ A GenAI food assistant built with the **Strands Agents** framework and deployed 
 
 ### Architecture diagram
 
-![AWS architecture of the food recommendation agent](docs/architecture.png)
+![AWS architecture of the food recommendation agent](docs/architecture.svg)
+
+An animated GIF version is in [`docs/architecture.gif`](docs/architecture.gif).
 
 ### How it works
 
