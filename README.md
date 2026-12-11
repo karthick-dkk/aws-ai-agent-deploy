@@ -10,6 +10,12 @@ A GenAI food assistant built with the **Strands Agents** framework and deployed 
 | `food-agent.ipynb` | Local walkthrough: creates the memory resource, runs the agent, inspects short-term events and long-term preferences, and simulates a new session to prove recall. |
 | `requirements.txt` | `boto3`, `strands-agents`, `strands-agents-tools`, `ddgs`, `bedrock-agentcore` |
 
+### Architecture diagram
+
+![AWS architecture of the food recommendation agent](docs/architecture.gif)
+
+A vector version is in [`docs/architecture.svg`](docs/architecture.svg).
+
 ### How it works
 
 ```
