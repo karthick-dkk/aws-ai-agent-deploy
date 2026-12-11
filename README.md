@@ -10,6 +10,10 @@ A GenAI food assistant built with the **Strands Agents** framework and deployed 
 | `food-agent.ipynb` | Local walkthrough: creates the memory resource, runs the agent, inspects short-term events and long-term preferences, and simulates a new session to prove recall. |
 | `requirements.txt` | `boto3`, `strands-agents`, `strands-agents-tools`, `ddgs`, `bedrock-agentcore` |
 
+### Architecture diagram
+
+A full AWS architecture diagram is in [`docs/architecture.drawio`](docs/architecture.drawio). Open it at [app.diagrams.net](https://app.diagrams.net) (File > Open from > Device) or with the draw.io desktop app / VS Code extension. It shows the build and deploy path (S3, CodeBuild, ECR), the AgentCore Runtime container and its components, Bedrock, AgentCore Memory (short and long term), the DuckDuckGo search tool, and the IAM role, CloudWatch Logs and X-Ray.
+
 ### How it works
 
 ```
